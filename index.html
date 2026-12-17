@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checklist</title>
+<style>
+  :root{
+    --accent:#7591c0; --bg:#f9fafe; --border:#d3dcee; --text:#4a4a55;
+    --num:#a08f96; --check:#7591c0; --radius:28px; --size:18px;
+    --font:'Inter',sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:transparent;font-family:var(--font);font-size:var(--size);color:var(--text);padding:8px}
+  .card{background:var(--bg);border:1.5px solid var(--border);border-radius:var(--radius);padding:24px 28px}
+  header{display:flex;align-items:center;gap:10px;margin-bottom:14px;color:var(--accent);font-size:1.25em}
+  #iconLeft{display:flex;align-items:center}
+  #title{flex:0 1 auto;min-width:40px;outline:none}
+  body.italic #title{font-style:italic}
+  .spacer{flex:1}
+  .tool{border:0;background:none;color:var(--accent);cursor:pointer;font:inherit;font-size:.8em;opacity:0;transition:opacity .2s}
+  .card:hover .tool,.tool:focus-visible{opacity:.7}
+  @media (hover:none){.tool{opacity:.5}}
+
+  .row{display:flex;align-items:center;gap:16px;padding:8px 0}
+  .circle{flex:none;width:1.9em;height:1.9em;border-radius:50%;border:2px solid var(--border);
+    background:#fff;cursor:pointer;color:#fff;font-size:1em;display:grid;place-items:center;transition:.2s}
+  .circle:hover{border-color:var(--check)}
+  .circle:active{transform:scale(.88)}
+  .done .circle{background:var(--check);border-color:var(--check)}
+  .done .circle::after{content:"✓";font-weight:700}
+  .task{flex:1;min-width:0;border:0;border-bottom:1.5px dashed var(--border);background:none;
+    font:inherit;color:var(--text);padding:10px 4px;outline:none}
+  .task::placeholder{color:var(--num)}
+  .task:focus{border-bottom-color:var(--accent)}
+  .done .task{text-decoration:line-through;opacity:.45}
+  .remove{font-size:1em}
+  .row:hover .remove{opacity:.7}
+  #add{margin-top:8px}
+
+  #panel{display:none;margin-top:18px;padding-top:16px;border-top:1.5px solid var(--border);
+    grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;font-size:13px}
+  #panel.open{display:grid}
+  #panel label{display:flex;flex-direction:column;gap:4px}
+  #panel input,#panel select,#panel button{font:inherit;padding:6px 8px;border:1px solid var(--border);
+    border-radius:8px;background:#fff;color:#444;width:100%}
+  #panel input[type=color]{height:34px;padding:2px;cursor:pointer}
+  #panel input[type=checkbox]{width:auto;align-self:flex-start}
+  #panel button{cursor:pointer}
+</style>
+</head>
+<body>
+<div class="card">
+  <header>
+    <span id="iconLeft"></span>
+    <span id="title" contenteditable="plaintext-only" spellcheck="false"></span>
+    <span id="iconRight"></span>
+    <span class="spacer"></span>
+    <button class="tool" id="gear" title="Customise">⚙︎ edit</button>
+  </header>
+
+  <div id="list"></div>
+  <button class="tool" id="add">+ add task</button>
+
+  <div id="panel">
+    <label>Left icon (blank = bow)<input data-key="iconLeft" placeholder="🎀 ✿ ☁️"></label>
+    <label>Right icon<input data-key="iconRight"></label>
+    <label>Font<select data-key="font"></select></label>
+    <label>Any Google Font<input data-key="customFont" placeholder="e.g. Lora"></label>
+    <label>Title colour<input type="color" data-key="accent"></label>
+    <label>Background<input type="color" data-key="bg"></label>
+    <label>Borders and lines<input type="color" data-key="border"></label>
+    <label>Task text<input type="color" data-key="text"></label>
+    <label>Numbers<input type="color" data-key="num"></label>
+    <label>Tick colour<input type="color" data-key="check"></label>
+    <label>Text size<input type="range" min="13" max="24" data-key="size"></label>
+    <label>Corner roundness<input type="range" min="0" max="44" data-key="radius"></label>
+    <label>Italic title<input type="checkbox" data-key="italic"></label>
+    <label>Fresh day<button id="untick">Untick all</button></label>
+    <label>Save this design<button id="share">Copy link</button></label>
+  </div>
+</div>
+
+<script>
+/* ===== EDIT YOUR STARTING DEFAULTS HERE ===== */
+const DEFAULTS = {
+  title:"Friday", iconLeft:"", iconRight:"🏖️",
+  font:"Inter", customFont:"", italic:true,
+  accent:"#7591c0", bg:"#f9fafe", border:"#d3dcee",
+  text:"#4a4a55", num:"#a08f96", check:"#7591c0",
+  size:18, radius:28,
+  tasks:[{t:"",d:false},{t:"",d:false},{t:"",d:false}]
+};
+/* ============================================ */
+
+const FONTS = ["Inter","Poppins","Quicksand","Nunito","Playfair Display","Cormorant Garamond","Caveat","DM Mono"];
+const BOW = '<svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 11C7 5 2 6 3 10s5 3 7.5 1M13.5 11C17 5 22 6 21 10s-5 3-7.5 1M11 13l-3 7M13 13l3 7"/><circle cx="12" cy="11.5" r="1.6"/></svg>';
+
+const $ = s => document.querySelector(s);
+/* Add ?id=saturday to the link to keep a second block separate */
+const KEY = "checklist:" + location.pathname + ":" + (new URLSearchParams(location.search).get("id") || "main");
+const store = {
+  get(){ try{ return JSON.parse(localStorage.getItem(KEY)) }catch(e){ return null } },
+  set(v){ try{ localStorage.setItem(KEY, JSON.stringify(v)) }catch(e){} }
+};
+
+const hash = location.hash.slice(1);
+let saved = store.get(), fromLink = null;
+try{ if(hash) fromLink = JSON.parse(decodeURIComponent(hash)) }catch(e){}
+/* A newly pasted design link wins once; after that your saved edits do */
+let state = structuredClone(DEFAULTS);
+Object.assign(state, (fromLink && (!saved || saved.seed !== hash)) ? fromLink : saved);
+state.seed = hash;
+
+const save = () => store.set(state);
+let loadedFont = "";
+
+function style(){
+  const root = document.documentElement.style;
+  ["accent","bg","border","text","num","check"].forEach(k => root.setProperty("--"+k, state[k]));
+  root.setProperty("--size", state.size+"px");
+  root.setProperty("--radius", state.radius+"px");
+  const font = state.customFont.trim() || state.font;
+  root.setProperty("--font", `'${font}', sans-serif`);
+  if(font !== loadedFont){
+    loadedFont = font;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "https://fonts.googleapis.com/css2?family="+encodeURIComponent(font)+"&display=swap";
+    document.head.appendChild(link);
+  }
+  document.body.classList.toggle("italic", state.italic);
+  if(state.iconLeft) $("#iconLeft").textContent = state.iconLeft;
+  else $("#iconLeft").innerHTML = BOW;
+  $("#iconRight").textContent = state.iconRight;
+}
+
+function render(focus){
+  const list = $("#list");
+  list.textContent = "";
+  state.tasks.forEach((task,i) => {
+    const row = document.createElement("div");
+    row.className = "row" + (task.d ? " done" : "");
+
+    const circle = document.createElement("button");
+    circle.className = "circle";
+    circle.setAttribute("aria-label","Tick task "+(i+1));
+    circle.setAttribute("aria-pressed", task.d);
+    circle.onclick = () => {
+      task.d = !task.d;
+      row.classList.toggle("done", task.d);
+      circle.setAttribute("aria-pressed", task.d);
+      save();
+    };
+
+    const input = document.createElement("input");
+    input.className = "task";
+    input.value = task.t;
+    input.placeholder = i+1;
+    input.oninput = () => { task.t = input.value; save(); };
+    input.onkeydown = e => {
+      if(e.isComposing) return;
+      if(e.key === "Enter"){ e.preventDefault(); state.tasks.splice(i+1,0,{t:"",d:false}); save(); render(i+1); }
+      if(e.key === "Backspace" && !input.value && state.tasks.length > 1){ e.preventDefault(); drop(i); }
+    };
+
+    const remove = document.createElement("button");
+    remove.className = "tool remove";
+    remove.textContent = "×";
+    remove.title = "Delete task";
+    remove.onclick = () => drop(i);
+
+    row.append(circle,input,remove);
+    list.append(row);
+    if(i === focus) input.focus();
+  });
+}
+
+function drop(i){
+  state.tasks.splice(i,1);
+  save(); render(Math.max(0,i-1));
+}
+
+FONTS.forEach(f => $("select").add(new Option(f,f)));
+document.querySelectorAll("[data-key]").forEach(el => {
+  const k = el.dataset.key, box = el.type === "checkbox";
+  if(box) el.checked = state[k]; else el.value = state[k];
+  el.addEventListener(el.type === "text" && k === "customFont" ? "change" : "input", () => {
+    state[k] = box ? el.checked : el.value;
+    if(k === "font"){ state.customFont = ""; $('[data-key="customFont"]').value = ""; }
+    style(); save();
+  });
+});
+
+const title = $("#title");
+title.textContent = state.title;
+title.oninput = () => { state.title = title.textContent; save(); };
+title.onkeydown = e => { if(e.key === "Enter"){ e.preventDefault(); title.blur(); } };
+
+$("#gear").onclick = () => $("#panel").classList.toggle("open");
+$("#add").onclick = () => { state.tasks.push({t:"",d:false}); save(); render(state.tasks.length-1); };
+$("#untick").onclick = () => { state.tasks.forEach(t => t.d = false); save(); render(); };
+$("#share").onclick = async e => {
+  const {seed, ...design} = state;
+  const url = location.href.split("#")[0] + "#" + encodeURIComponent(JSON.stringify(design));
+  try{ await navigator.clipboard.writeText(url); e.target.textContent = "Copied ✓"; }
+  catch(err){ prompt("Copy this link:", url); }
+  setTimeout(() => e.target.textContent = "Copy link", 1500);
+};
+
+style(); render(); save();
+</script>
+</body>
+</html>
